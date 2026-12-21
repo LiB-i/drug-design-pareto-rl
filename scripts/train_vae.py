@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     parser.add_argument("--epochs", type=int, default=70)
     parser.add_argument("--batch-size", type=int, default=2048)
+    parser.add_argument("--seed", type=int, default=TRAINING_SEED)
     args = parser.parse_args()
     if args.epochs < 1 or args.batch_size < 1:
         parser.error("--epochs and --batch-size must be positive")
@@ -72,7 +73,7 @@ def main():
     logging.info("Preparing training SMILES from %s", args.train_data)
     training = load_training_smiles(args.train_data)
     logging.info("Training on %d SMILES after augmentation", len(training))
-    set_random_seed(TRAINING_SEED, args.device)
+    set_random_seed(args.seed, args.device)
     model = VAE(
         q_bidir=True, q_d_h=512, q_n_layers=1, q_dropout=0.3,
         d_z=128, d_d_h=512, d_n_layers=3, d_dropout=0.2,

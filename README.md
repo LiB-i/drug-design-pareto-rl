@@ -2,7 +2,7 @@
 
 **CLOVER-Mol** is a *de novo* molecular design method for optimizing predicted activity against two protein targets. This repository contains the implementation and study data for **EGFR–VEGFR2** and **PARP1–BRD4**.
 
-[Installation](#installation) · [Reproduce results](#reproduce-the-reported-results) · [Train and run CLOVER-Mol](#train-and-run-clover-mol) · [Rerun docking](#rerun-docking)
+[Installation](#installation) · [Reproduce results](#reproduce-the-reported-results) · [Train and run CLOVER-Mol](#train-and-run-clover-mol) · [Run the baselines](#run-the-baselines) · [Rerun docking](#rerun-docking)
 
 ## Overview
 
@@ -101,6 +101,51 @@ python scripts/run_clover.py main       # CLOVER-Mol rows in Table 1
 python scripts/run_clover.py ablation   # Table 2
 python scripts/run_clover.py replay     # Tables 3 and S4, alongside main
 python scripts/run_clover.py decoder    # Figure 3 and Table S5
+```
+
+## Run the baselines
+
+All five baselines use the same MOSES split and the frozen predictors for the selected target pair. POLYGON uses the shared VAE. Git LFS supplies the released REINVENT4, DrugEx v2 and MO-LSO weights. The required vocabularies are included. GraphPareto–NSGA-II starts directly from the training molecules.
+
+Install the extra dependencies for the method you want to run.
+
+| Method | Environment |
+| --- | --- |
+| POLYGON | CLOVER-Mol training environment above |
+| DrugEx v2 | CLOVER-Mol training environment plus `pip install tqdm==4.68.3` |
+| GraphPareto–NSGA-II | CLOVER-Mol environment with RDKit and `pip install hydra-core==1.3.2` |
+| REINVENT4 | Separate Python 3.11 environment with PyTorch from the CPU or CUDA index above. Run `python -m pip install -e baselines/reinvent4_adapter scikit-learn==1.7.2`. |
+| MO-LSO | CLOVER-Mol training environment plus `pip install pytorch-lightning==1.9.5 torchmetrics==1.9.0 tqdm==4.68.3`. Create a separate Python 3.10 environment for GPflow and install `baselines/mo_lso_adapter/requirements-gpflow.txt` there. |
+
+For MO-LSO, set `--gp-python` to the path printed by the last command.
+
+```bash
+conda create -n clover-gpflow python=3.10.20 pip -y
+conda run -n clover-gpflow python -m pip install -r baselines/mo_lso_adapter/requirements-gpflow.txt
+conda run -n clover-gpflow python -c "import sys; print(sys.executable)"
+```
+
+### Generate with the released weights
+
+Choose a method and target pair. The default budget is 10,240 generation attempts per seed.
+
+```bash
+python scripts/run_baseline.py generate --method polygon --task EGFR-VEGFR2 --seed 42
+python scripts/run_baseline.py generate --method reinvent4 --task EGFR-VEGFR2 --seed 42
+python scripts/run_baseline.py generate --method drugex_v2 --task EGFR-VEGFR2 --seed 42
+python scripts/run_baseline.py generate --method mo_lso --task EGFR-VEGFR2 --seed 42 --gp-python PATH_TO_GPFLOW_PYTHON
+python scripts/run_baseline.py generate --method graphpareto_nsga2 --task EGFR-VEGFR2 --seed 42
+```
+
+Use `--task PARP1-BRD4` for the second target pair and `--device cpu` for CPU runs. Each run writes `generated.csv` and `metadata.json` under `outputs/baselines/`.
+
+### Pretrain and generate with new weights
+
+Run `train` with `polygon`, `reinvent4`, `drugex_v2` or `mo_lso`. Pass the resulting model directory to `generate`.
+
+```bash
+python scripts/run_baseline.py train --method drugex_v2 --output outputs/priors/drugex_v2
+python scripts/run_baseline.py generate --method drugex_v2 --task EGFR-VEGFR2 --seed 42 --model-dir outputs/priors/drugex_v2 --output outputs/retrained/drugex_v2_seed42
 ```
 
 ## Rerun docking
