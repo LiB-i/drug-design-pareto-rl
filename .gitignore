@@ -1,46 +1,12 @@
-# Python and test caches
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.ipynb_checkpoints/
-
-# Local environments and secrets
-.venvs/
 .venv/
-baselines/reinvent4_adapter/.venv/
 .env
 .env.*
-*.pem
-*.key
-*.secret
-
-# Rebuilt experiment products; keep only directory documentation
-models/*
-!models/README.md
-!models/oracles/
-models/oracles/*
-!models/oracles/README.md
-!models/oracles/HISTORICAL_MODEL_METADATA.json
-!models/oracles/target_EGFR_model.pkl
-!models/oracles/target_VEGFR2_model.pkl
-results/*
-!results/README.md
-outputs/*
-!outputs/README.md
-docking/seed_top10_two_pairs_*/
-data/train_canonical_cache.txt
-
-# Logs, checkpoints and large transient arrays
-*.log
-*.tmp
-*.ckpt
-*.npy
-*.npz
-
-# Local Codex/editor/OS state
 .agents/
 .codex/
+outputs/
+*.log
 .DS_Store
 Thumbs.db

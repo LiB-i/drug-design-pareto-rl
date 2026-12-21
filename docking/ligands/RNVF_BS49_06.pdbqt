@@ -1,0 +1,39 @@
+REMARK SMILES CC[C@H](Cc1nc(C)sc1C)Nc1nncn1CC
+REMARK SMILES IDX 3 1 2 2 1 3 4 4 5 5 6 6 10 7 7 8 9 9 11 10 8 11 12 12 13 14
+REMARK SMILES IDX 14 15 17 16 15 17 16 18 18 19 19 20
+REMARK H PARENT 12 13
+ROOT
+ATOM      1  C   UNL     1      -1.534  -0.798  -0.289  1.00  0.00     0.088 C 
+ENDROOT
+BRANCH   1   2
+ATOM      2  C   UNL     1      -1.623  -2.093  -1.118  1.00  0.00     0.022 C 
+ATOM      3  C   UNL     1      -2.532  -3.140  -0.483  1.00  0.00     0.006 C 
+ENDBRANCH   1   2
+BRANCH   1   4
+ATOM      4  C   UNL     1      -0.978   0.416  -1.071  1.00  0.00     0.082 C 
+BRANCH   4   5
+ATOM      5  C   UNL     1       0.395   0.300  -1.670  1.00  0.00     0.057 A 
+ATOM      6  N   UNL     1       0.645  -0.748  -2.546  1.00  0.00    -0.246 NA
+ATOM      7  C   UNL     1       1.457   1.181  -1.519  1.00  0.00     0.025 A 
+ATOM      8  C   UNL     1       1.872  -0.679  -3.012  1.00  0.00     0.090 A 
+ATOM      9  S   UNL     1       2.800   0.640  -2.440  1.00  0.00    -0.124 S 
+ATOM     10  C   UNL     1       1.567   2.443  -0.733  1.00  0.00     0.058 C 
+ATOM     11  C   UNL     1       2.464  -1.651  -3.970  1.00  0.00     0.079 C 
+ENDBRANCH   4   5
+ENDBRANCH   1   4
+BRANCH   1  12
+ATOM     12  N   UNL     1      -0.935  -1.096   1.041  1.00  0.00    -0.351 N 
+ATOM     13  H   UNL     1      -1.683  -0.950   1.723  1.00  0.00     0.163 HD
+BRANCH  12  14
+ATOM     14  C   UNL     1       0.154  -0.409   1.459  1.00  0.00     0.224 A 
+ATOM     15  N   UNL     1       0.186   0.716   2.138  1.00  0.00    -0.112 NA
+ATOM     16  N   UNL     1       1.429  -0.891   1.339  1.00  0.00    -0.300 N 
+ATOM     17  N   UNL     1       1.502   1.008   2.421  1.00  0.00    -0.137 NA
+ATOM     18  C   UNL     1       2.234   0.028   1.943  1.00  0.00     0.227 A 
+BRANCH  16  19
+ATOM     19  C   UNL     1       1.865  -2.127   0.737  1.00  0.00     0.123 C 
+ATOM     20  C   UNL     1       1.718  -3.316   1.671  1.00  0.00     0.028 C 
+ENDBRANCH  16  19
+ENDBRANCH  12  14
+ENDBRANCH   1  12
+TORSDOF 6

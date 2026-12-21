@@ -733,12 +733,45 @@ class MultiExploreIntegrator(MO_RL_Integrator):
         self.generator_softmin_temperature = float(
             config.get("generator_softmin_temperature", 0.1)
         )
+        # The default preserves the registered V4-B protocol: VAE updates draw
+        # from the scored-valid archive.  ``pareto_front`` is a targeted
+        # ablation in which the same current nondominated archive that informs
+        # control is also used as the VAE-training source.
+        self.generator_training_source = str(
+            config.get("generator_training_source", "scored_valid")
+        )
+        if self.generator_training_source not in {"scored_valid", "pareto_front"}:
+            raise ValueError(
+                "generator_training_source must be 'scored_valid' or 'pareto_front'"
+            )
+        self.generator_update_scope = str(
+            config.get("generator_update_scope", "full")
+        )
+        if self.generator_update_scope not in {"full", "decoder_only"}:
+            raise ValueError(
+                "generator_update_scope must be 'full' or 'decoder_only'"
+            )
         self.generator_elite_archive: Dict[str, np.ndarray] = {}
         self.generator_finetune_count = 0
+        self.generator_update_history: List[Dict[str, object]] = []
+        self.generator_last_pool_size = 0
+        self.generator_last_unique_selected = 0
+        self.generator_last_selected_count = 0
         self.generator_trainer = None
         if self.generator_finetune_interval > 0 and self.generator_finetune_epochs > 0:
             if VAETrainer is None or getattr(self.vae, "_model_type", None) != "polygon":
                 raise RuntimeError("Generator self-training requires the Polygon VAE trainer")
+            if self.generator_update_scope == "decoder_only":
+                decoder_prefixes = ("decoder_rnn.", "decoder_lat.", "decoder_fc.")
+                decoder_parameters = [
+                    parameter
+                    for name, parameter in self.vae.model.named_parameters()
+                    if name.startswith(decoder_prefixes)
+                ]
+                if not decoder_parameters:
+                    raise RuntimeError("Could not identify Polygon VAE decoder parameters")
+                for name, parameter in self.vae.model.named_parameters():
+                    parameter.requires_grad_(name.startswith(decoder_prefixes))
             self.generator_trainer = VAETrainer(
                 model=self.vae.model,
                 model_save=None,
@@ -756,15 +789,40 @@ class MultiExploreIntegrator(MO_RL_Integrator):
                 molecule.scores, dtype=np.float32
             )
 
+    def _generator_training_pool(self) -> Tuple[List[str], np.ndarray]:
+        """Return the molecular source used for the next VAE update.
+
+        ``scored_valid`` is the registered CLOVER-Mol design: every unique
+        valid, oracle-scored molecule is eligible and is subsequently ranked
+        by the configured high-value rule.  ``pareto_front`` is deliberately
+        narrower and is used only for the single-store control experiment.
+        """
+        if self.generator_training_source == "scored_valid":
+            smiles = list(self.generator_elite_archive)
+            if not smiles:
+                return [], np.zeros((0, 2), dtype=np.float32)
+            scores = np.vstack([self.generator_elite_archive[item] for item in smiles])
+            return smiles, scores
+
+        molecules = list(self.pareto_front.molecules)
+        if not molecules:
+            return [], np.zeros((0, 2), dtype=np.float32)
+        return (
+            [molecule.smiles for molecule in molecules],
+            np.vstack([molecule.scores for molecule in molecules]).astype(np.float32),
+        )
+
     def _finetune_generator_if_due(self, epoch: int) -> bool:
         if self.generator_trainer is None:
             return False
         if (epoch + 1) % self.generator_finetune_interval != 0:
             return False
-        if len(self.generator_elite_archive) < 4:
+        smiles, scores = self._generator_training_pool()
+        self.generator_last_pool_size = len(smiles)
+        self.generator_last_unique_selected = 0
+        self.generator_last_selected_count = 0
+        if len(smiles) < 4:
             return False
-        smiles = list(self.generator_elite_archive)
-        scores = np.vstack([self.generator_elite_archive[item] for item in smiles])
         ranking = generator_elite_scores(
             scores,
             self.generator_elite_strategy,
@@ -774,6 +832,22 @@ class MultiExploreIntegrator(MO_RL_Integrator):
         )
         order = np.argsort(-ranking, kind="stable")[: self.generator_finetune_top]
         selected = [smiles[index] for index in order]
+        selected_unique = len(selected)
+        # A Pareto front can contain far fewer than the registered Top-512
+        # VAE examples.  Resampling the selected Pareto molecules keeps the
+        # number of VAE examples and optimization epochs identical to V4-B,
+        # while preserving the control's intentionally restricted support.
+        if (
+            self.generator_training_source == "pareto_front"
+            and selected
+            and len(selected) < self.generator_finetune_top
+        ):
+            sampled = np.random.choice(
+                selected,
+                size=self.generator_finetune_top - len(selected),
+                replace=True,
+            ).tolist()
+            selected.extend(sampled)
         np.random.shuffle(selected)
         split = max(1, int(0.75 * len(selected)))
         train = selected[:split]
@@ -787,6 +861,19 @@ class MultiExploreIntegrator(MO_RL_Integrator):
         )
         self.vae.model.eval()
         self.generator_finetune_count += 1
+        self.generator_last_unique_selected = selected_unique
+        self.generator_last_selected_count = len(selected)
+        self.generator_update_history.append(
+            {
+                "epoch": epoch + 1,
+                "training_source": self.generator_training_source,
+                "update_scope": self.generator_update_scope,
+                "pool_size": len(smiles),
+                "unique_selected": selected_unique,
+                "selected_count": len(selected),
+                "replicated_count": len(selected) - selected_unique,
+            }
+        )
         return True
 
     def _normalize_weights(self, weights: np.ndarray) -> np.ndarray:
@@ -1218,6 +1305,10 @@ class MultiExploreIntegrator(MO_RL_Integrator):
             "generator_finetuned": generator_finetuned,
             "generator_finetune_count": self.generator_finetune_count,
             "generator_elite_archive_size": len(self.generator_elite_archive),
+            "generator_training_source": self.generator_training_source,
+            "generator_training_pool_size": self.generator_last_pool_size,
+            "generator_training_unique_selected": self.generator_last_unique_selected,
+            "generator_training_selected_count": self.generator_last_selected_count,
             "stage": stage_name(epoch, self.total_epochs),
         }
         return valid_molecules, float(loss), info, generated_rows
@@ -1392,6 +1483,9 @@ def run(args) -> RunResult:
         "generator_elite_strategy": args.generator_elite_strategy,
         "generator_balance_mix": args.generator_balance_mix,
         "generator_softmin_temperature": args.generator_softmin_temperature,
+        "generator_training_source": args.generator_training_source,
+        "generator_update_scope": args.generator_update_scope,
+        "target_pair_label": args.target_pair_label,
         "advantage_normalization": "per_objective_then_scalarized",
         "sample_preference_mode": args.sample_preference_mode,
         "sample_preference_blend": args.sample_preference_blend,
@@ -1530,6 +1624,10 @@ def run(args) -> RunResult:
                 "generator_finetuned": info["generator_finetuned"],
                 "generator_finetune_count": info["generator_finetune_count"],
                 "generator_elite_archive_size": info["generator_elite_archive_size"],
+                "generator_training_source": info["generator_training_source"],
+                "generator_training_pool_size": info["generator_training_pool_size"],
+                "generator_training_unique_selected": info["generator_training_unique_selected"],
+                "generator_training_selected_count": info["generator_training_selected_count"],
             }
         )
 
@@ -1568,7 +1666,7 @@ def run(args) -> RunResult:
             write_csv(
                 out_dir / "metrics.partial.csv",
                 metric_rows,
-                ["epoch", "stage", "loss", "valid_count", "invalid_count", "policy_transitions", "trajectory_length", "valid_rate", "hv", "pareto_size", "w_egfr", "w_vegfr2", "next_w_egfr", "next_w_vegfr2", "controller_raw_w_egfr", "controller_raw_w_vegfr2", "pareto_reward_strength", "archive_seed_fraction_effective", "archive_seed_noise_effective", "archive_stagnation_triggered", "archive_recent_hv_gain", "preference_blend_effective", "generator_finetuned", "generator_finetune_count", "generator_elite_archive_size"],
+                ["epoch", "stage", "loss", "valid_count", "invalid_count", "policy_transitions", "trajectory_length", "valid_rate", "hv", "pareto_size", "w_egfr", "w_vegfr2", "next_w_egfr", "next_w_vegfr2", "controller_raw_w_egfr", "controller_raw_w_vegfr2", "pareto_reward_strength", "archive_seed_fraction_effective", "archive_seed_noise_effective", "archive_stagnation_triggered", "archive_recent_hv_gain", "preference_blend_effective", "generator_finetuned", "generator_finetune_count", "generator_elite_archive_size", "generator_training_source", "generator_training_pool_size", "generator_training_unique_selected", "generator_training_selected_count"],
             )
             write_csv(
                 out_dir / "channel_metrics.partial.csv",
@@ -1592,7 +1690,12 @@ def run(args) -> RunResult:
 
     write_csv(out_dir / "all_generated_molecules.csv", all_rows, fields)
     write_csv(out_dir / "hv_history.csv", hv_rows, ["epoch", "hv", "pareto_size"])
-    write_csv(out_dir / "metrics.csv", metric_rows, ["epoch", "stage", "loss", "valid_count", "invalid_count", "policy_transitions", "trajectory_length", "valid_rate", "hv", "pareto_size", "w_egfr", "w_vegfr2", "next_w_egfr", "next_w_vegfr2", "controller_raw_w_egfr", "controller_raw_w_vegfr2", "pareto_reward_strength", "archive_seed_fraction_effective", "archive_seed_noise_effective", "archive_stagnation_triggered", "archive_recent_hv_gain", "preference_blend_effective", "generator_finetuned", "generator_finetune_count", "generator_elite_archive_size"])
+    write_csv(out_dir / "metrics.csv", metric_rows, ["epoch", "stage", "loss", "valid_count", "invalid_count", "policy_transitions", "trajectory_length", "valid_rate", "hv", "pareto_size", "w_egfr", "w_vegfr2", "next_w_egfr", "next_w_vegfr2", "controller_raw_w_egfr", "controller_raw_w_vegfr2", "pareto_reward_strength", "archive_seed_fraction_effective", "archive_seed_noise_effective", "archive_stagnation_triggered", "archive_recent_hv_gain", "preference_blend_effective", "generator_finetuned", "generator_finetune_count", "generator_elite_archive_size", "generator_training_source", "generator_training_pool_size", "generator_training_unique_selected", "generator_training_selected_count"])
+    write_csv(
+        out_dir / "generator_update_audit.csv",
+        integrator.generator_update_history,
+        ["epoch", "training_source", "update_scope", "pool_size", "unique_selected", "selected_count", "replicated_count"],
+    )
     write_csv(out_dir / "channel_metrics.csv", channel_rows, ["epoch", "stage", "channel", "samples", "valid_count", "valid_rate", "pareto_hits", "egfr_mean", "vegfr2_mean", "balanced_max", "hvc_sum"])
     write_csv(out_dir / "pareto_front.csv", pareto_rows, ["smiles", "egfr", "vegfr2", "balanced", "min_score"])
     write_csv(out_dir / "top_molecules.csv", top_rows, fields)
@@ -1638,6 +1741,9 @@ def run(args) -> RunResult:
     summary["generator_finetune_batch_size"] = args.generator_finetune_batch_size
     summary["generator_finetune_lr"] = args.generator_finetune_lr
     summary["generator_elite_strategy"] = args.generator_elite_strategy
+    summary["generator_training_source"] = args.generator_training_source
+    summary["generator_update_scope"] = args.generator_update_scope
+    summary["target_pair_label"] = args.target_pair_label
     summary["generator_balance_mix"] = args.generator_balance_mix
     summary["generator_softmin_temperature"] = args.generator_softmin_temperature
     summary["advantage_normalization"] = "per_objective_then_scalarized"
@@ -1683,6 +1789,7 @@ def run(args) -> RunResult:
         "| metric | value |",
         "|---|---:|",
         f"| generated rows | {result.generated_rows} |",
+        f"| target pair | {args.target_pair_label} |",
         f"| oracle calls | {args.epochs * args.batch} |",
         f"| trajectory length K | {args.trajectory_length} |",
         f"| policy transitions | {args.epochs * args.batch * args.trajectory_length} |",
@@ -1804,6 +1911,22 @@ def parse_args():
         default="mean",
     )
     parser.add_argument(
+        "--generator-training-source",
+        choices=["scored_valid", "pareto_front"],
+        default="scored_valid",
+        help=(
+            "Source of VAE-update molecules: all scored-valid molecules "
+            "(registered CLOVER-Mol) or only the current Pareto front "
+            "(single-store control)."
+        ),
+    )
+    parser.add_argument(
+        "--generator-update-scope",
+        choices=["full", "decoder_only"],
+        default="full",
+        help="Update all VAE parameters or freeze the encoder and update only the decoder.",
+    )
+    parser.add_argument(
         "--generator-balance-mix",
         type=float,
         default=0.5,
@@ -1852,6 +1975,11 @@ def parse_args():
     parser.add_argument("--log-interval", type=int, default=10)
     parser.add_argument("--checkpoint-interval", type=int, default=25)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--target-pair-label",
+        default="EGFR-VEGFR2",
+        help="Human-readable target-pair label recorded with the run provenance.",
+    )
     return parser.parse_args()
 
 
