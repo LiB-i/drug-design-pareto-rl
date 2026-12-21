@@ -89,7 +89,10 @@ def evaluate(args: argparse.Namespace) -> None:
             }
         )
     valid_rows = len(records)
-    valid = pd.DataFrame(records)
+    valid = pd.DataFrame.from_records(
+        records,
+        columns=["smiles", "egfr", "vegfr2", "qed", "mol_wt", "logp", "scaffold", "structural_alert"],
+    )
     unique = valid.sort_values(["egfr", "vegfr2"], ascending=False).drop_duplicates("smiles")
     points = unique[["egfr", "vegfr2"]].to_numpy(float) if len(unique) else np.empty((0, 2))
     mask = np.zeros(len(unique), dtype=bool)

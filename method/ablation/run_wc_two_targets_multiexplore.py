@@ -1777,6 +1777,8 @@ def run(args) -> RunResult:
     summary["pareto_reward_start"] = args.pareto_reward_start
     summary["pareto_reward_ramp_end"] = args.pareto_reward_ramp_end
     pd.DataFrame([summary]).to_csv(out_dir / "summary.csv", index=False, encoding="utf-8-sig")
+    if args.actor_mode == "train":
+        torch.save(integrator.agent.policy.state_dict(), out_dir / "ppo_policy.pt")
     if integrator.generator_finetune_count > 0:
         torch.save(
             integrator.vae.model.state_dict(),

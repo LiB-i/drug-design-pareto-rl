@@ -71,7 +71,10 @@ def main() -> None:
             "lipinski_pass": bool(mw <= 500 and logp <= 5 and hbd <= 5 and hba <= 10),
         })
     frame = frame.iloc[keep].reset_index(drop=True)
-    frame = pd.concat([frame, pd.DataFrame(extra)], axis=1)
+    descriptors = pd.DataFrame.from_records(
+        extra, columns=["sa", "hbd", "hba", "rotatable_bonds", "tpsa", "lipinski_pass"]
+    )
+    frame = pd.concat([frame, descriptors], axis=1)
     alert_free = ~frame["structural_alert"].astype(bool)
     qed_pass = frame["qed"] >= args.qed_min
     sa_pass = frame["sa"] <= args.sa_max

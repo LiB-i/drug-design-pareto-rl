@@ -45,14 +45,35 @@ Results are written to `outputs/`. The comparison uses archived per-seed results
 
 For each experiment, [`scripts/run_clover.py`](scripts/run_clover.py) loads the shared VAE checkpoint pretrained on MOSES and the two frozen activity predictors for the chosen target pair. In the full method, the PPO policy learns from the predicted activities of new candidates. Every 16 policy batches, the runner fine-tunes the VAE on molecules from the current Pareto front if enough candidates are available. The checkpoints for the VAE and all four predictors are provided in [`models/`](models/).
 
-Generation requires PyTorch and RDKit. For CUDA 12.8, install the additional dependencies below.
+Training and generation require RDKit and PyTorch.
 
 ```bash
-python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
 python -m pip install rdkit==2026.3.3
 ```
 
-### Single run
+For CUDA 12.8, install the CUDA build of PyTorch.
+
+```bash
+python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+```
+
+For CPU training, install the CPU build and pass `--device cpu` to the training command.
+
+```bash
+python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+```
+
+### Pretrain the shared VAE
+
+Train the VAE from randomly initialized weights on the bundled MOSES training split.
+
+```bash
+python scripts/train_vae.py
+```
+
+The trainer uses a bidirectional GRU encoder with 512 units per direction, matching the study checkpoint. It applies randomized SMILES augmentation and runs for 70 epochs by default. It saves the final weights to `outputs/pretrain_vae/vae.pt`, alongside per-epoch checkpoints and a training log.
+
+### Train on one target pair
 
 Choose a target pair. Each run uses 10,240 generation attempts. To run on CPU, append `--device cpu`.
 
@@ -61,7 +82,13 @@ python scripts/run_clover.py main --task EGFR-VEGFR2 --seed 42
 python scripts/run_clover.py main --task PARP1-BRD4 --seed 42
 ```
 
-Each run writes its results under `outputs/runs/`. Open `pareto_front.csv` to inspect the final candidates or `all_generated_molecules.csv` for the full generation history.
+The commands above start from the released checkpoint. To train CLOVER-Mol with the VAE you pretrained, pass its checkpoint explicitly.
+
+```bash
+python scripts/run_clover.py main --task EGFR-VEGFR2 --seed 42 --vae-checkpoint outputs/pretrain_vae/vae.pt
+```
+
+Runs write results and `ppo_policy.pt` under `outputs/runs/`. If the VAE was updated, the run also saves `generator_finetuned.pt`. Open `pareto_front.csv` to inspect the final candidates or `all_generated_molecules.csv` for the full generation history. Runs with a custom VAE or a custom `--budget` use their own output directories.
 
 For PARP1–BRD4 runs, the columns `egfr` and `vegfr2` contain the predicted activities for PARP1 and BRD4, respectively.
 
