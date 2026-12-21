@@ -1,14 +1,16 @@
 # CLOVER-Mol
 
-**CLOVER-Mol** is a framework for *de novo* dual-target molecular design. It generates molecules that span a range of trade-offs in predicted activity against two proteins. This repository provides the code and data for **EGFR–VEGFR2** and **PARP1–BRD4**.
+**CLOVER-Mol** is a *de novo* molecular design method for optimizing predicted activity against two protein targets. This repository contains the implementation and study data for **EGFR–VEGFR2** and **PARP1–BRD4**.
 
-[Installation](#installation) · [Reproduce results](#reproduce-the-reported-results) · [Generate molecules](#generate-molecules) · [Rerun docking](#rerun-docking)
+[Installation](#installation) · [Reproduce results](#reproduce-the-reported-results) · [Train and run CLOVER-Mol](#train-and-run-clover-mol) · [Rerun docking](#rerun-docking)
 
 ## Overview
 
-CLOVER-Mol uses proximal policy optimization (PPO) to search the latent space of a variational autoencoder (VAE). A preference vector controls how much emphasis the search places on each target. The VAE decodes each proposed latent vector into a molecule, which two fixed activity predictors score independently, one per target.
+Optimizing a molecule for two protein targets requires exploring trade-offs between their predicted activities. CLOVER-Mol searches for these trade-offs in the latent space of a variational autoencoder (VAE). A preference-conditioned proximal policy optimization (PPO) agent proposes new latent points, which the VAE decodes into molecular structures. Two frozen random forest models score each valid molecule, one for each target. The preference vector controls how the policy update balances the two objectives.
 
-**CLOVER-Mol periodically fine-tunes the VAE on molecules from the current Pareto front.** The front contains candidates for which no other molecule found so far improves predicted activity on one target without reducing it on the other. The updated VAE then generates candidates for the next round of search.
+As the search progresses, CLOVER-Mol maintains a Pareto front of unique, valid molecules. A molecule stays on the front if no candidate found so far scores at least as well on both targets and better on one. At scheduled intervals, the method selects molecules from this front to fine-tune the VAE. The next round of search uses the updated VAE to decode new candidates.
+
+The study compares CLOVER-Mol with five baselines on EGFR–VEGFR2 and PARP1–BRD4 under a shared evaluation budget. CLOVER-Mol achieved the highest quality-constrained hypervolume on both target pairs among the methods evaluated.
 
 ## Installation
 
@@ -37,11 +39,13 @@ Run the following command on CPU to rebuild Tables 1–4, Supplementary Tables S
 python scripts/reproduce.py
 ```
 
-Results are written to `outputs/`. The archive includes per-seed results for POLYGON, REINVENT4, DrugEx v2, MO-LSO and GraphPareto–NSGA-II.
+Results are written to `outputs/`. The comparison uses archived per-seed results for POLYGON, REINVENT4, DrugEx v2, MO-LSO and GraphPareto–NSGA-II in `data/table1.csv`.
 
-## Generate molecules
+## Train and run CLOVER-Mol
 
-The archive includes the training set, the pretrained VAE and four frozen activity predictors. For generation with CUDA 12.8, install the additional dependencies below.
+For each experiment, [`scripts/run_clover.py`](scripts/run_clover.py) loads the shared VAE checkpoint pretrained on MOSES and the two frozen activity predictors for the chosen target pair. In the full method, the PPO policy learns from the predicted activities of new candidates. Every 16 policy batches, the runner fine-tunes the VAE on molecules from the current Pareto front if enough candidates are available. The checkpoints for the VAE and all four predictors are provided in [`models/`](models/).
+
+Generation requires PyTorch and RDKit. For CUDA 12.8, install the additional dependencies below.
 
 ```bash
 python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
@@ -66,7 +70,7 @@ For PARP1–BRD4 runs, the columns `egfr` and `vegfr2` contain the predicted act
 The commands below use the study seeds and skip completed runs.
 
 ```bash
-python scripts/run_clover.py main       # Table 1
+python scripts/run_clover.py main       # CLOVER-Mol rows in Table 1
 python scripts/run_clover.py ablation   # Table 2
 python scripts/run_clover.py replay     # Tables 3 and S4, alongside main
 python scripts/run_clover.py decoder    # Figure 3 and Table S5
