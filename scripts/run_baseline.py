@@ -79,7 +79,7 @@ def generate(args, directory, env):
         if not gp_python:
             raise SystemExit("Set --gp-python to the MO-LSO GPflow environment's Python executable")
         flags = ["--model", checkpoints[0], "--data-dir", model_dir, "--device", args.device,
-                 "--gp-python", require_file(Path(gp_python).resolve())]
+                 "--gp-python", require_file(Path(gp_python).absolute())]
     else:
         flags = ["--dataset", require_file(DATASET), "--oracle-threads", args.workers]
 

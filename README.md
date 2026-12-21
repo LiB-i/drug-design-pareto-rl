@@ -2,7 +2,7 @@
 
 **CLOVER-Mol** is a *de novo* molecular design method for optimizing predicted activity against two protein targets. This repository contains the implementation and study data for **EGFR–VEGFR2** and **PARP1–BRD4**.
 
-[Installation](#installation) · [Reproduce results](#reproduce-the-reported-results) · [Train and run CLOVER-Mol](#train-and-run-clover-mol) · [Run the baselines](#run-the-baselines) · [Rerun docking](#rerun-docking)
+[Installation](#installation) · [Launch generation](#launch-generation) · [Reproduce results](#reproduce-the-reported-results) · [Train and run CLOVER-Mol](#train-and-run-clover-mol) · [Run the baselines](#run-the-baselines) · [Rerun docking](#rerun-docking)
 
 ## Overview
 
@@ -30,6 +30,21 @@ conda create -n clover-mol python=3.10.20 pip -y
 conda activate clover-mol
 python -m pip install -r requirements.txt
 ```
+
+## Launch generation
+
+After installing the [training dependencies](#train-and-run-clover-mol) and any required [baseline environments](#run-the-baselines), use one of the two launchers.
+
+```bash
+python scripts/generate_pretrained.py --method clover_mol --task EGFR-VEGFR2
+python scripts/retrain_and_generate.py --method clover_mol --task EGFR-VEGFR2
+```
+
+The first uses the published weights. The second pretrains on MOSES and automatically uses the new weights for generation. CLOVER-Mol and POLYGON share one VAE pretraining run when selected together. Both launchers use the frozen predictors for each target pair.
+
+Omit `--method` to run all applicable methods. GraphPareto–NSGA-II is available in the first launcher and starts directly from the training molecules. Repeat `--method`, `--task`, or `--seed` to select multiple methods, target pairs, or generation seeds. The default is EGFR–VEGFR2, seed 42, with 10,240 attempts per method. Outputs go under `outputs/launchers/`, or to a new directory specified with `--output`.
+
+For separate environments, pass `--reinvent-python` for REINVENT4 and `--mo-python` for the MO-LSO training and inference environment. Use `--gp-python` for MO-LSO's GPflow environment. These paths can also be set as `REINVENT4_PYTHON`, `MO_LSO_PYTHON`, and `MO_LSO_GP_PYTHON`, respectively.
 
 ## Reproduce the reported results
 

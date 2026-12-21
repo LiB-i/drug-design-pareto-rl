@@ -236,7 +236,7 @@ def official_gpflow_propose(
     env["PYTHONIOENCODING"] = "utf-8"
     n_inducing = min(args.n_inducing_points, len(observed_z))
     train_command = [
-        str(args.gp_python.resolve()),
+        str(args.gp_python.absolute()),
         str((REPO_ROOT / "weighted_retraining/gp_train.py").resolve()),
         f"--nZ={n_inducing}",
         f"--seed={args.seed + iteration}",
@@ -267,7 +267,7 @@ def official_gpflow_propose(
     train_seconds = time.time() - started
 
     opt_command = [
-        str(args.gp_python.resolve()),
+        str(args.gp_python.absolute()),
         str((REPO_ROOT / "weighted_retraining/gp_opt.py").resolve()),
         f"--seed={args.seed + iteration}",
         f"--data_file={data_file}",
@@ -548,7 +548,7 @@ def main() -> None:
         retraining_frequency=args.retraining_frequency,
         rank_weight_k=args.rank_weight_k,
         gpflow_official_scripts=True,
-        gpflow_python=str(args.gp_python.resolve()),
+        gpflow_python=str(args.gp_python.absolute()),
         gp_warmup=args.gp_warmup,
         n_inducing_points=args.n_inducing_points,
         gp_starts=max(args.gp_starts, args.batch_size),

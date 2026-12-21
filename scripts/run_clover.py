@@ -85,13 +85,15 @@ if __name__ == "__main__":
                         help="Start from a newly trained VAE instead of the study checkpoint")
     parser.add_argument("--budget", type=int, default=DEFAULT_BUDGET,
                         help="Generation attempts per run (default: 10240)")
+    parser.add_argument("--output-root", type=Path,
+                        help="Parent directory for this run's results")
     args = parser.parse_args()
     if args.budget < BATCH_SIZE or args.budget % BATCH_SIZE:
         parser.error(f"--budget must be a positive multiple of {BATCH_SIZE}")
     model = args.vae_checkpoint.resolve() if args.vae_checkpoint else DEFAULT_VAE
     if not model.is_file():
         parser.error(f"VAE checkpoint not found: {model}")
-    output_root = ROOT / "outputs" / "runs"
+    output_root = args.output_root.resolve() if args.output_root else ROOT / "outputs" / "runs"
     if args.vae_checkpoint:
         checkpoint_hash = hashlib.sha256()
         with model.open("rb") as f:
