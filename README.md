@@ -1,138 +1,77 @@
 # CLOVER-Mol
 
-**CLOVER-Mol** is a *de novo* molecular design method for optimizing predicted activity against two protein targets. This repository contains the implementation and study data for **EGFR–VEGFR2** and **PARP1–BRD4**.
+**CLOVER-Mol** is a framework for *de novo* dual-target molecular design. This repository provides the code, weights, and study data for **EGFR–VEGFR2** and **PARP1–BRD4**.
 
-[Installation](#installation) · [Launch generation](#launch-generation) · [Reproduce results](#reproduce-the-reported-results) · [Train and run CLOVER-Mol](#train-and-run-clover-mol) · [Run the baselines](#run-the-baselines) · [Rerun docking](#rerun-docking)
+[Architecture](#method-architecture) · [Installation](#installation) · [Quick start](#quick-start) · [Generation](#launch-generation) · [Paper experiments](#reproduce-the-reported-results) · [Outputs](#outputs)
 
-## Overview
+## Method architecture
 
-Optimizing a molecule for two protein targets requires exploring trade-offs between their predicted activities. CLOVER-Mol searches for these trade-offs in the latent space of a variational autoencoder (VAE). A preference-conditioned proximal policy optimization (PPO) agent proposes new latent points, which the VAE decodes into molecular structures. Two frozen random forest models score each valid molecule, one for each target. The preference vector controls how the policy update balances the two objectives.
-
-As the search progresses, CLOVER-Mol maintains a Pareto front of unique, valid molecules. A molecule stays on the front if no candidate found so far scores at least as well on both targets and better on one. At scheduled intervals, the method selects molecules from this front to fine-tune the VAE. The next round of search uses the updated VAE to decode new candidates.
-
-The study compares CLOVER-Mol with five baselines on EGFR–VEGFR2 and PARP1–BRD4 under a shared evaluation budget. CLOVER-Mol achieved the highest quality-constrained hypervolume on both target pairs among the methods evaluated.
+1. **Molecular generator.** A GRU variational autoencoder (VAE) pretrained on MOSES maps SMILES to a 128-dimensional latent space and decodes latent proposals into molecules.
+2. **Preference-conditioned search.** A PPO actor proposes latent moves across exploration channels with different step sizes and decoding temperatures. One frozen random forest per target scores each valid molecule. The actor and critics share a backbone with one value head per target. A Pareto-feedback controller adjusts the preference used to weight the separately standardized advantages in the actor update.
+3. **Pareto-front feedback.** Valid, unique molecules update the current nondominated front. Every 16 policy batches, if enough front members are available, CLOVER-Mol selects molecules from the front to fine-tune the VAE. The next search batch decodes candidates with the updated generator.
 
 ## Installation
 
-Install Git LFS before cloning the repository to retrieve the model weights and training data.
+Use Git LFS to retrieve the training data and model weights.
 
 ```bash
 git lfs install
 git clone https://github.com/LiB-i/drug-design-pareto-rl.git
 cd drug-design-pareto-rl
 git lfs pull
-```
 
-If you have the release archive, extract it. Run all commands from the directory containing this README.
-
-```bash
 conda create -n clover-mol python=3.10.20 pip -y
 conda activate clover-mol
 python -m pip install -r requirements.txt
 ```
 
-## Launch generation
+For training or generation, also install RDKit and the PyTorch build for your device.
 
-After installing the [training dependencies](#train-and-run-clover-mol) and any required [baseline environments](#run-the-baselines), use one of the two launchers.
+```bash
+python -m pip install rdkit==2026.3.3
+```
+
+| Device | PyTorch |
+| --- | --- |
+| CUDA 12.8 | `python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128` |
+| CPU | `python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu` |
+
+## Quick start
+
+With the CPU dependencies installed, check that CLOVER-Mol can load its weights and complete 64 generation attempts.
+
+```bash
+python scripts/generate_pretrained.py --method clover_mol --task EGFR-VEGFR2 --device cpu --budget 64
+```
+
+| Goal | Entry point |
+| --- | --- |
+| Generate with the released weights | [`scripts/generate_pretrained.py`](scripts/generate_pretrained.py) |
+| Pretrain a generator and run generation with its new weights | [`scripts/retrain_and_generate.py`](scripts/retrain_and_generate.py) |
+| Rebuild the reported tables and Figure 3 from archived data | [`scripts/reproduce.py`](scripts/reproduce.py) |
+
+## Launch generation
 
 ```bash
 python scripts/generate_pretrained.py --method clover_mol --task EGFR-VEGFR2
 python scripts/retrain_and_generate.py --method clover_mol --task EGFR-VEGFR2
 ```
 
-The first uses the published weights. The second pretrains on MOSES and automatically uses the new weights for generation. CLOVER-Mol and POLYGON share one VAE pretraining run when selected together. Both launchers use the frozen predictors for each target pair.
+The default is EGFR–VEGFR2, seed 42, and 10,240 attempts per method. Use `--task PARP1-BRD4` for the second target pair. Repeat `--method`, `--task`, or `--seed` to select multiple values. Omit `--method` to run all methods supported by that launcher after configuring their environments. Both launchers use the same frozen predictors for a given target pair.
 
-Omit `--method` to run all applicable methods. GraphPareto–NSGA-II is available in the first launcher and starts directly from the training molecules. Repeat `--method`, `--task`, or `--seed` to select multiple methods, target pairs, or generation seeds. The default is EGFR–VEGFR2, seed 42, with 10,240 attempts per method. Outputs go under `outputs/launchers/`, or to a new directory specified with `--output`.
+The retraining launcher pretrains on MOSES and automatically passes the new weights to generation. CLOVER-Mol and POLYGON share a single VAE pretraining run when selected together. GraphPareto–NSGA-II uses the first launcher and starts from the training molecules.
 
-For separate environments, pass `--reinvent-python` for REINVENT4 and `--mo-python` for the MO-LSO training and inference environment. Use `--gp-python` for MO-LSO's GPflow environment. These paths can also be set as `REINVENT4_PYTHON`, `MO_LSO_PYTHON`, and `MO_LSO_GP_PYTHON`, respectively.
+### Run the baselines
 
-## Reproduce the reported results
-
-Run the following command on CPU to rebuild Tables 1–4, Supplementary Tables S3–S5 and Figure 3 from the archived data in `data/`.
-
-```bash
-python scripts/reproduce.py
-```
-
-Results are written to `outputs/`. The comparison uses archived per-seed results for POLYGON, REINVENT4, DrugEx v2, MO-LSO and GraphPareto–NSGA-II in `data/table1.csv`.
-
-## Train and run CLOVER-Mol
-
-For each experiment, [`scripts/run_clover.py`](scripts/run_clover.py) loads the shared VAE checkpoint pretrained on MOSES and the two frozen activity predictors for the chosen target pair. In the full method, the PPO policy learns from the predicted activities of new candidates. Every 16 policy batches, the runner fine-tunes the VAE on molecules from the current Pareto front if enough candidates are available. The checkpoints for the VAE and all four predictors are provided in [`models/`](models/).
-
-Training and generation require RDKit and PyTorch.
-
-```bash
-python -m pip install rdkit==2026.3.3
-```
-
-For CUDA 12.8, install the CUDA build of PyTorch.
-
-```bash
-python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
-```
-
-For CPU training, install the CPU build and pass `--device cpu` to the training command.
-
-```bash
-python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
-```
-
-### Pretrain the shared VAE
-
-Train the VAE from randomly initialized weights on the bundled MOSES training split.
-
-```bash
-python scripts/train_vae.py
-```
-
-The trainer uses a bidirectional GRU encoder with 512 units per direction, matching the study checkpoint. It applies randomized SMILES augmentation and runs for 70 epochs by default. It saves the final weights to `outputs/pretrain_vae/vae.pt`, alongside per-epoch checkpoints and a training log.
-
-### Train on one target pair
-
-Choose a target pair. Each run uses 10,240 generation attempts. To run on CPU, append `--device cpu`.
-
-```bash
-python scripts/run_clover.py main --task EGFR-VEGFR2 --seed 42
-python scripts/run_clover.py main --task PARP1-BRD4 --seed 42
-```
-
-The commands above start from the released checkpoint. To train CLOVER-Mol with the VAE you pretrained, pass its checkpoint explicitly.
-
-```bash
-python scripts/run_clover.py main --task EGFR-VEGFR2 --seed 42 --vae-checkpoint outputs/pretrain_vae/vae.pt
-```
-
-Runs write results and `ppo_policy.pt` under `outputs/runs/`. If the VAE was updated, the run also saves `generator_finetuned.pt`. Open `pareto_front.csv` to inspect the final candidates or `all_generated_molecules.csv` for the full generation history. Runs with a custom VAE or a custom `--budget` use their own output directories.
-
-For PARP1–BRD4 runs, the columns `egfr` and `vegfr2` contain the predicted activities for PARP1 and BRD4, respectively.
-
-### All CLOVER-Mol runs
-
-The commands below use the study seeds and skip completed runs.
-
-```bash
-python scripts/run_clover.py main       # CLOVER-Mol rows in Table 1
-python scripts/run_clover.py ablation   # Table 2
-python scripts/run_clover.py replay     # Tables 3 and S4, alongside main
-python scripts/run_clover.py decoder    # Figure 3 and Table S5
-```
-
-## Run the baselines
-
-All five baselines use the same MOSES split and the frozen predictors for the selected target pair. POLYGON uses the shared VAE. Git LFS supplies the released REINVENT4, DrugEx v2 and MO-LSO weights. The required vocabularies are included. GraphPareto–NSGA-II starts directly from the training molecules.
-
-Install the extra dependencies for the method you want to run.
-
-| Method | Environment |
+| `--method` | Dependencies |
 | --- | --- |
-| POLYGON | CLOVER-Mol training environment above |
-| DrugEx v2 | CLOVER-Mol training environment plus `pip install tqdm==4.68.3` |
-| GraphPareto–NSGA-II | CLOVER-Mol environment with RDKit and `pip install hydra-core==1.3.2` |
-| REINVENT4 | Separate Python 3.11 environment with PyTorch from the CPU or CUDA index above. Run `python -m pip install -e baselines/reinvent4_adapter scikit-learn==1.7.2`. |
-| MO-LSO | CLOVER-Mol training environment plus `pip install pytorch-lightning==1.9.5 torchmetrics==1.9.0 tqdm==4.68.3`. Create a separate Python 3.10 environment for GPflow and install `baselines/mo_lso_adapter/requirements-gpflow.txt` there. |
+| `polygon` | CLOVER-Mol environment |
+| `reinvent4` | Separate Python 3.11 environment with PyTorch. Run `python -m pip install -e baselines/reinvent4_adapter scikit-learn==1.7.2` there. |
+| `drugex_v2` | CLOVER-Mol environment plus `python -m pip install tqdm==4.68.3` |
+| `mo_lso` | CLOVER-Mol environment plus `python -m pip install pytorch-lightning==1.9.5 torchmetrics==1.9.0 tqdm==4.68.3`. Set up the separate GPflow environment below. |
+| `graphpareto_nsga2` | CLOVER-Mol environment with RDKit and `python -m pip install hydra-core==1.3.2` |
 
-For MO-LSO, set `--gp-python` to the path printed by the last command.
+Pass `--reinvent-python` and `--mo-python` when using a separate interpreter for REINVENT4 or MO-LSO. Set `--gp-python` to the path printed by the last command below for MO-LSO.
 
 ```bash
 conda create -n clover-gpflow python=3.10.20 pip -y
@@ -140,39 +79,44 @@ conda run -n clover-gpflow python -m pip install -r baselines/mo_lso_adapter/req
 conda run -n clover-gpflow python -c "import sys; print(sys.executable)"
 ```
 
-### Generate with the released weights
-
-Choose a method and target pair. The default budget is 10,240 generation attempts per seed.
+## Reproduce the reported results
 
 ```bash
-python scripts/run_baseline.py generate --method polygon --task EGFR-VEGFR2 --seed 42
-python scripts/run_baseline.py generate --method reinvent4 --task EGFR-VEGFR2 --seed 42
-python scripts/run_baseline.py generate --method drugex_v2 --task EGFR-VEGFR2 --seed 42
-python scripts/run_baseline.py generate --method mo_lso --task EGFR-VEGFR2 --seed 42 --gp-python PATH_TO_GPFLOW_PYTHON
-python scripts/run_baseline.py generate --method graphpareto_nsga2 --task EGFR-VEGFR2 --seed 42
+python scripts/reproduce.py
 ```
 
-Use `--task PARP1-BRD4` for the second target pair and `--device cpu` for CPU runs. Each run writes `generated.csv` and `metadata.json` under `outputs/baselines/`.
+This CPU command uses `data/` to rebuild Tables 1–4, Supplementary Tables S3–S5, and Figure 3 in `outputs/`. The initial installation with `requirements.txt` is sufficient.
 
-### Pretrain and generate with new weights
+### Run individual CLOVER-Mol experiments
 
-Run `train` with `polygon`, `reinvent4`, `drugex_v2` or `mo_lso`. Pass the resulting model directory to `generate`.
+| Experiment | Command |
+| --- | --- |
+| Shared VAE pretraining | `python scripts/train_vae.py` |
+| Main comparison, CLOVER-Mol rows in Table 1 | `python scripts/run_clover.py main` |
+| PPO and VAE ablation, Table 2 | `python scripts/run_clover.py ablation` |
+| Alternative update pool, paired with `main` for Tables 3 and S4 | `python scripts/run_clover.py replay` |
+| Decoder-only updates, Figure 3 and Table S5 | `python scripts/run_clover.py decoder` |
 
-```bash
-python scripts/run_baseline.py train --method drugex_v2 --output outputs/priors/drugex_v2
-python scripts/run_baseline.py generate --method drugex_v2 --task EGFR-VEGFR2 --seed 42 --model-dir outputs/priors/drugex_v2 --output outputs/retrained/drugex_v2_seed42
-```
+`main`, `replay`, and `decoder` use seeds 42–51 on both target pairs. `ablation` uses seeds 92–101 on PARP1–BRD4. Use `--task` and `--seed` to select a run. To supply newly trained weights, use `--vae-checkpoint outputs/pretrain_vae/vae.pt`.
 
-## Rerun docking
+### Rerun docking
 
-Add AutoDock Vina 1.1.2 to `PATH` and run the prepared receptor–ligand pairs.
+With AutoDock Vina 1.1.2 on `PATH`, run `python scripts/table4.py --vina vina`. The scores and rebuilt Table 4 are written to `outputs/docking/`.
 
-```bash
-python scripts/table4.py --vina vina
-```
+## Outputs
 
-Docking scores and the recalculated Table 4 are saved in `outputs/docking/`.
+Each launcher prints its run directory under `outputs/launchers/`. Pass `--output` to choose a new directory.
+
+| Result | Location inside the run directory |
+| --- | --- |
+| CLOVER-Mol generation history and final front | `generation/clover_mol/` → `all_generated_molecules.csv` and the adjacent `pareto_front.csv` |
+| Baseline generation history and run settings | `generation/<method>/` → `generated.csv`, `metadata.json` |
+| Newly pretrained generator weights | `priors/` |
+
+CLOVER-Mol saves `ppo_policy.pt` and exports `generator_finetuned.pt` when a VAE update occurs.
+
+For PARP1–BRD4 runs, the columns `egfr` and `vegfr2` contain the predicted activities for PARP1 and BRD4.
 
 ## Data and attribution
 
-The initial VAE was trained on the [MOSES](https://github.com/molecularsets/moses) training split. The VAE implementation and synthetic accessibility scorer are adapted from [POLYGON](https://github.com/bpmunson/polygon). The original MIT license is included in `vendor/polygon-main/LICENSE`.
+The shared VAE uses the [MOSES](https://github.com/molecularsets/moses) training split. Its implementation and the synthetic accessibility scorer are adapted from [POLYGON](https://github.com/bpmunson/polygon) under the [MIT license](vendor/polygon-main/LICENSE).
